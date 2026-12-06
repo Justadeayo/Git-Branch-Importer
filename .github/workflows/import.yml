@@ -81,6 +81,11 @@ jobs:
 
           mkdir -p cache
           sync_branch cache/src.git "$SRC" "$SBR" src_changed
+
+          if [ "$(git --git-dir=cache/src.git rev-parse -q --verify "refs/heads/$SBR" || true)" != "" ]; then
+            git --git-dir=cache/src.git lfs fetch "$SRC" "refs/heads/$SBR"
+          fi
+
           if grep -qs "x-access-token" cache/*.git/config cache/*.git/FETCH_HEAD; then
             echo "::error::Credentials found in repo cache"
             exit 1
@@ -106,16 +111,26 @@ jobs:
           mkdir -p work && cd work
           git init -q
           printf '%s\n' "$WS/cache/src.git/objects" > .git/objects/info/alternates
+
+          mkdir -p .git/lfs
+          if [ -d "$WS/cache/src.git/lfs/objects" ]; then
+            cp -r "$WS/cache/src.git/lfs/objects" .git/lfs/
+          fi
+
+          git config filter.lfs.smudge "cat"
+          git config filter.lfs.process ""
+          git config filter.lfs.required false
+
           git checkout -q -B "$TBR" "$(git --git-dir="$WS/cache/src.git" rev-parse "refs/heads/$SBR")"
+
+          git lfs push "$AUTH_TGT" "$TBR"
 
           FLAGS=""
           if [ "$FORCE" = "true" ]; then
             FLAGS="--force"
           fi
 
-          echo "Pushing branch '$TBR' to target repository..."
           git push $FLAGS "$AUTH_TGT" "$TBR"
-          echo "Successfully imported branch '$SBR' into '$TGT' as '$TBR'."
 
   Cache_Cleanup:
     needs: import-branch
